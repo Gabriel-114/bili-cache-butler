@@ -1,0 +1,19 @@
+{
+  "name": "缓存管家 · B站离线缓存整理与播放",
+  "short_name": "缓存管家",
+  "description": "离线管理 B 站缓存视频：自动分组、排序、标记，并用内置播放器直接播放 video.m4s + audio.m4s。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#0a0b0c",
+  "theme_color": "#0a0b0c",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

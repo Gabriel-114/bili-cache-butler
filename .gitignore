@@ -1,0 +1,17 @@
+# 构建产物（build.sh 每次生成）
+android/build/
+android/assets/
+*.class
+
+# 签名密钥：绝不入库
+android/keystore.jks
+*.jks
+*.keystore
+
+# 安装包签名中间文件
+dist/*.idsig
+
+# 系统/编辑器
+.DS_Store
+Thumbs.db
+.vscode/
