@@ -43,7 +43,7 @@ public class PlaybackService extends Service {
     }
 
     static volatile CommandSink sink;
-    static volatile String title = "缓存管家";
+    static volatile String title = "停云";
     static volatile String subtitle = "";
     static volatile boolean playing = false;
     static volatile long durationMs = 0;

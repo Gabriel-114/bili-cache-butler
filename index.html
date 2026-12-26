@@ -2,14 +2,14 @@
 <html lang="zh-CN" data-theme="auto">
 <head>
 <meta charset="utf-8">
-<title>缓存管家 · B站离线缓存整理与播放</title>
+<title>停云 · B站离线片库与本地播放</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0a0b0c">
 
-<meta name="description" content="离线管理 B 站缓存视频：分组、排序、标记、本地播放。">
+<meta name="description" content="停云 · 离线管理 B 站缓存视频：分组、排序、标记、本地播放。">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="缓存管家">
+<meta name="apple-mobile-web-app-title" content="停云">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -61,12 +61,12 @@
       <div class="tb-brand">
         <span class="logo"><svg><use href="#i-grid"/></svg></span>
         <div class="tb-title">
-          <h1>缓存管家</h1>
-          <p id="tbSub">离线整理 B 站缓存视频</p>
+          <h1>停云</h1>
+          <p id="tbSub">离线片库 · 整理 B 站缓存视频</p>
         </div>
       </div>
       <div class="tb-actions">
-        <button class="tb-timer" id="tbTimer" hidden aria-label="全局定时关闭中，点击取消"></button>
+        <button class="tb-timer" id="tbTimer" aria-label="定时关闭"><svg><use href="#i-clock"/></svg><span id="tbTimerText"></span></button>
         <button class="icon-btn" id="btnSearch" aria-label="搜索">
           <svg><use href="#i-search"/></svg>
         </button>
@@ -196,6 +196,17 @@
   <div class="sheet" id="aiRecSheet" role="dialog" aria-modal="true"></div>
 </div>
 
+<!-- 定时关闭面板（全局，播放器外也能设：先定时再去看） -->
+<div class="sheet-wrap" id="timerWrap" hidden>
+  <div class="sheet-mask" data-close></div>
+  <div class="sheet" id="timerSheet" role="dialog" aria-modal="true"></div>
+</div>
+
+<!-- 可视化报告：全屏翻页卡片（周报 / 月报 / 年报） -->
+<div class="story" id="story" hidden aria-hidden="true" role="dialog" aria-modal="true" aria-label="可视化报告">
+  <div class="story-stage" id="storyStage"></div>
+</div>
+
 <!-- 播放器 -->
 <div class="player" id="player" hidden aria-hidden="true">
   <div class="pl-stage" id="plStage">
@@ -225,7 +236,6 @@
           <h2 id="plTitle"></h2>
           <p id="plSub"></p>
         </div>
-        <button class="pl-icon" id="plTimer" aria-label="定时关闭"><svg><use href="#i-clock"/></svg><span id="plTimerText"></span></button>
         <button class="pl-icon" id="plRate" aria-label="倍速"><span id="plRateText">1.0x</span></button>
       </div>
 
@@ -256,7 +266,7 @@
     <div class="pl-toast" id="plToast"></div>
   </div>
 
-  <!-- 播放器内嵌底部面板：分组 / 弹幕设置 / 定时关闭 -->
+  <!-- 播放器内嵌底部面板：当前分组 / 弹幕设置 -->
   <div class="pl-sheet-wrap" id="plSheetWrap" hidden>
     <div class="pl-sheet-mask" data-plclose></div>
     <div class="pl-sheet" id="plSheet" role="dialog" aria-modal="true"></div>

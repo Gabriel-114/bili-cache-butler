@@ -1,7 +1,7 @@
 {
-  "name": "缓存管家 · B站离线缓存整理与播放",
-  "short_name": "缓存管家",
-  "description": "离线管理 B 站缓存视频：自动分组、排序、标记，并用内置播放器直接播放 video.m4s + audio.m4s。",
+  "name": "停云 · B站离线片库与本地播放",
+  "short_name": "停云",
+  "description": "停云：离线管理 B 站缓存视频，自动分组、排序、标记，并用内置播放器直接播放 video.m4s + audio.m4s。",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

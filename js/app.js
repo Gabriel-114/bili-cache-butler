@@ -1,5 +1,5 @@
 /*!
- * 缓存管家 · 主界面
+ * 停云 · 主界面
  */
 (function (g) {
   'use strict';
@@ -59,27 +59,94 @@
 
   /* ================= 启动 ================= */
 
-  /** 顶栏全局定时胶囊：有定时时显示剩余时间，不依赖播放器是否打开 */
+  /** 顶栏计时胶囊：激活时显示剩余时间，不依赖播放器是否打开 */
   var globalTimerTick = 0;
+
+  function timerBtnText(ms) {
+    var s = Math.max(0, Math.ceil(ms / 1000));
+    var m = Math.floor(s / 60);
+    if (m >= 100) return Math.floor(m / 60) + 'h' + ('0' + (m % 60)).slice(-2);
+    return m + ':' + ('0' + (s % 60)).slice(-2);
+  }
+
+  /** 面板里用的完整写法：「28 分 31 秒」 */
+  function fmtTimerLeft(ms) {
+    var s = Math.max(0, Math.ceil(ms / 1000));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+    if (h) return h + ' 小时 ' + m + ' 分';
+    if (m) return m + ' 分 ' + ss + ' 秒';
+    return ss + ' 秒';
+  }
+
+  function timerState() {
+    try { return (player && player.timer) ? player.timer() : null; } catch (e) { return null; }
+  }
 
   function paintGlobalTimer() {
     var chip = $('tbTimer');
     if (!chip) return;
-    var st = null;
-    try { st = (player && player.timer) ? player.timer() : null; } catch (e) { st = null; }
+    var st = timerState();
     var on = !!(st && st.active);
-    chip.hidden = !on;
+    chip.classList.toggle('on', on);
+    chip.setAttribute('aria-label', on ? '定时关闭中，点击修改或取消' : '定时关闭');
+    var txt = $('tbTimerText');
+    if (txt) txt.textContent = on ? '定时 ' + timerBtnText(st.leftMs) : '';
+    var left = $('timerLeft');
+    if (on && left) left.textContent = fmtTimerLeft(st.leftMs);
     if (!on) {
       if (globalTimerTick) { clearInterval(globalTimerTick); globalTimerTick = 0; }
       return;
     }
-    var s = Math.max(0, Math.ceil(st.leftMs / 1000));
-    var m = Math.floor(s / 60);
-    var txt = m >= 100
-      ? (Math.floor(m / 60) + 'h' + ('0' + (m % 60)).slice(-2))
-      : (m + ':' + ('0' + (s % 60)).slice(-2));
-    chip.textContent = '定时 ' + txt;
     if (!globalTimerTick) globalTimerTick = setInterval(paintGlobalTimer, 1000);
+  }
+
+  /* ---------- 定时关闭面板（全局底部弹层，播放器外也能设：先定时再去看） ---------- */
+
+  var TIMER_PRESETS = [10, 20, 30, 45, 60, 90];
+
+  function timerSheetHTML() {
+    var st = timerState();
+    var on = !!(st && st.active);
+    var h = '<div class="pl-sheet-hd"><div><b>定时关闭</b><span>先定好时间再去看视频：全局计时，到点自动退出播放并清掉后台</span></div>' +
+      '<button class="pl-sheet-x" data-timerclose aria-label="关闭">×</button></div>';
+
+    if (on) {
+      h += '<div class="pl-timer-now"><span>剩余</span><b id="timerLeft">' +
+        esc(fmtTimerLeft(st.leftMs)) + '</b>' +
+        '<button class="pl-timer-cancel" data-timercancel>取消定时</button></div>';
+    }
+
+    h += '<div class="pl-set-block"><div class="pl-set-label">多久之后关闭</div><div class="pl-chips">';
+    TIMER_PRESETS.forEach(function (m) {
+      h += '<button class="pl-chip" data-timer="' + m + '">' + m + ' 分钟</button>';
+    });
+    h += '</div></div>';
+
+    h += '<div class="pl-timer-custom">' +
+      '<label><span>自定义</span>' +
+      '<input type="number" id="timerMin" min="1" max="1440" step="1" inputmode="numeric" placeholder="分钟" aria-label="自定义分钟数">' +
+      '<em>分钟</em></label>' +
+      '<button class="btn tiny primary" data-timerset>开始计时</button>' +
+      '</div>' +
+      '<p class="pl-set-note">从现在起按时间算，换集、连播、暂停、退出播放器都不会重置；不播放时到点也会自动取消并提示。</p>';
+    return h;
+  }
+
+  function renderTimerSheet() {
+    var box = $('timerSheet');
+    if (box) box.innerHTML = timerSheetHTML();
+  }
+
+  function openTimerSheet() {
+    var w = $('timerWrap');
+    if (!w) return;
+    renderTimerSheet();
+    w.hidden = false;
+  }
+
+  function closeTimerSheet() {
+    var w = $('timerWrap');
+    if (w) w.hidden = true;
   }
 
   function boot() {
@@ -108,8 +175,11 @@
         // 定时到点自动退出：播放器关掉后给个可见提示
         if (reason === 'timer') toast('定时结束，已退出播放');
       },
-      // 播放器里的定时是全局睡眠定时：状态变化时刷新顶栏倒计时胶囊
-      onTimerChange: function () { paintGlobalTimer(); },
+      // 定时是全局的：状态变化时刷新顶栏倒计时 / 已打开的定时面板
+      onTimerChange: function () {
+        paintGlobalTimer();
+        if ($('timerWrap') && !$('timerWrap').hidden) renderTimerSheet();
+      },
       toast: toast,
       // 播放器内的「当前分组」面板：同组优先，没有同组就退到同 UP 主
       groupOf: function (item) {
@@ -177,11 +247,34 @@
   function bind() {
     $('btnSearch').addEventListener('click', toggleSearch);
 
-    // 顶栏的定时胶囊：点一下取消全局定时
+    // 顶栏定时入口：打开全局定时面板（播放器外即可先定时，再去看视频）
     var tbTimer = $('tbTimer');
-    if (tbTimer) {
-      tbTimer.addEventListener('click', function () {
-        if (player && player.clearTimer) player.clearTimer();
+    if (tbTimer) tbTimer.addEventListener('click', openTimerSheet);
+
+    var timerWrap = $('timerWrap');
+    if (timerWrap) {
+      timerWrap.addEventListener('click', function (e) {
+        if (e.target.closest('[data-close]') || e.target.closest('[data-timerclose]')) { closeTimerSheet(); return; }
+        if (e.target.closest('[data-timercancel]')) {
+          if (player && player.clearTimer) player.clearTimer();
+          renderTimerSheet();
+          return;
+        }
+        if (e.target.closest('[data-timerset]')) {
+          var inp = $('timerMin');
+          var min = Math.round(Number(inp ? inp.value : 0));
+          if (!isFinite(min) || min < 1 || min > 1440) { toast('请输入 1~1440 分钟'); return; }
+          if (player && player.setTimerSec) player.setTimerSec(min * 60);
+          renderTimerSheet();
+          return;
+        }
+        var tchip = e.target.closest('.pl-chip');
+        if (tchip && tchip.hasAttribute('data-timer')) {
+          var tm = parseInt(tchip.getAttribute('data-timer'), 10) || 0;
+          if (player && player.setTimerSec) player.setTimerSec(tm * 60);
+          closeTimerSheet();
+          toast('定时 ' + tm + ' 分钟后关闭');
+        }
       });
     }
 
@@ -275,6 +368,20 @@
       var el = $(id);
       if (el) el.addEventListener('click', onPageClick);
     });
+    // 统计页：自动 / 手动生成报告开关
+    var statsEl = $('pageStats');
+    if (statsEl) {
+      statsEl.addEventListener('change', function (e) {
+        if (e.target && e.target.id === 'reportAuto') {
+          reportAuto = !!e.target.checked;
+          saveReports();
+          if (S.tab === 'stats') paintReportPanel();
+          toast(reportAuto ? '已开启自动生成报告' : '已切换为手动生成');
+          maybeAutoReport();
+        }
+      });
+    }
+    bindStory();
 
     $('selbar').addEventListener('click', function (e) {
       var btn = e.target.closest('button');
@@ -3978,7 +4085,7 @@
 
   var PAGES = { list: 'pageList', rec: 'pageRec', dir: 'pageDir', ai: 'pageAi', stats: 'pageStats', more: 'pageMore' };
   var TAB_SUB = {
-    list: '离线整理 B 站缓存视频',
+    list: '离线片库 · 整理 B 站缓存视频',
     rec: '根据观看记录挑的',
     dir: '缓存目录与清理',
     ai: 'AI 分组 · 分组分析',
@@ -4154,12 +4261,12 @@
     return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
   }
 
-  /** 只保留最近 60 天，别让 localStorage 无限长 */
+  /** 只保留最近 730 天（月报/年报与上期对比要用），别让 localStorage 无限长 */
   function pruneDaily() {
     var keys = Object.keys(S.daily || {});
-    if (keys.length <= 60) return;
+    if (keys.length <= 730) return;
     keys.sort();
-    keys.slice(0, keys.length - 60).forEach(function (k) { delete S.daily[k]; });
+    keys.slice(0, keys.length - 730).forEach(function (k) { delete S.daily[k]; });
   }
 
   function loadDaily() {
@@ -4277,6 +4384,1066 @@
     return lines.join('\n');
   }
 
+  /* ================= AI 报告：周报 / 月报 / 年报 ================= */
+
+  var REPORT_KIND = { week: '周报', month: '月报', year: '年报' };
+  var reportStore = {};       // 文字版：key -> { text, at, kind, label, auto }
+  var visualStore = {};       // 可视化版：key -> { data, at, kind, label, auto }
+  var reportAuto = false;     // false = 手动，true = 自动生成
+  var reportFmt = 'visual';   // 'visual' 可视化版（默认） / 'text' 文字版
+  var storyAuto = true;       // 可视化报告是否自动翻页（bcm.storyAuto）
+  var reportTab = 'week';
+  var reportBusy = {};
+  var reportErr = {};
+  var visualBusy = {};
+  var visualErr = {};
+
+  function loadReports() {
+    try {
+      var o = JSON.parse(localStorage.getItem('bcm.reports') || '{}') || {};
+      reportStore = (o.byKey && typeof o.byKey === 'object') ? o.byKey : {};
+      visualStore = (o.visual && typeof o.visual === 'object') ? o.visual : {};
+      reportAuto = !!o.auto;
+      reportFmt = o.fmt === 'text' ? 'text' : 'visual';
+      try { storyAuto = localStorage.getItem('bcm.storyAuto') !== '0'; } catch (e) { storyAuto = true; }
+    } catch (e) { reportStore = {}; visualStore = {}; reportAuto = false; reportFmt = 'visual'; }
+  }
+
+  function saveReports() {
+    try {
+      localStorage.setItem('bcm.reports', JSON.stringify({
+        auto: !!reportAuto, fmt: reportFmt, byKey: reportStore, visual: visualStore
+      }));
+    } catch (e) { /* ignore */ }
+  }
+
+  function pruneMap(store, limit) {
+    var keys = Object.keys(store);
+    if (keys.length <= limit) return;
+    keys.sort(function (a, b) { return (store[a].at || 0) - (store[b].at || 0); });
+    keys.slice(0, keys.length - limit).forEach(function (k) { delete store[k]; });
+  }
+
+  function pruneReports() { pruneMap(reportStore, 48); pruneMap(visualStore, 36); }
+
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+  /** 两个本地日期差几天（按日历日算，避开夏令时误差） */
+  function calDayDiff(a, b) {
+    var ua = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+    var ub = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+    return Math.round((ua - ub) / 86400000);
+  }
+
+  /** 本地周期：周（周一开始）/ 月 / 年 */
+  function periodOf(kind, baseTs) {
+    var now = baseTs ? new Date(baseTs) : new Date();
+    var y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    var start, end, key, label;
+    if (kind === 'month') {
+      start = new Date(y, m, 1);
+      end = new Date(y, m + 1, 0);
+      key = 'month:' + y + '-' + pad2(m + 1);
+      label = y + ' 年 ' + (m + 1) + ' 月';
+    } else if (kind === 'year') {
+      start = new Date(y, 0, 1);
+      end = new Date(y, 11, 31);
+      key = 'year:' + y;
+      label = y + ' 年';
+    } else {
+      var wd = (now.getDay() + 6) % 7;         // 0 = 周一
+      start = new Date(y, m, d - wd);
+      end = new Date(y, m, d - wd + 6);
+      // ISO 周编号：看本周周四落在哪一年
+      var thu = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 3);
+      var wy = thu.getFullYear();
+      var week = Math.floor(calDayDiff(thu, new Date(wy, 0, 1)) / 7) + 1;
+      key = 'week:' + wy + '-W' + pad2(week);
+      label = wy + ' 年第 ' + week + ' 周';
+    }
+    start.setHours(0, 0, 0, 0);
+    end.setHours(23, 59, 59, 999);
+    return {
+      kind: kind, key: key, label: label,
+      range: (start.getMonth() + 1) + '/' + start.getDate() + ' – ' + (end.getMonth() + 1) + '/' + end.getDate(),
+      start: start, end: end, startTs: start.getTime(), endTs: end.getTime()
+    };
+  }
+
+  /** 某个周期内按日聚合的总时长（用于上期对比） */
+  function periodMs(p) {
+    var total = 0;
+    var cur = new Date(p.start.getFullYear(), p.start.getMonth(), p.start.getDate());
+    while (cur.getTime() <= p.end.getTime()) {
+      total += ((S.daily || {})[dayKey(cur.getTime())] || {}).ms || 0;
+      cur.setDate(cur.getDate() + 1);
+    }
+    return total;
+  }
+
+  /** 周/月/年统计：日聚合 + 会话明细 + 全量统计合并 */
+  function periodStats(kind, baseTs) {
+    var p = periodOf(kind, baseTs);
+    var totalMs = 0, plays = 0, activeDays = 0, maxDay = null;
+    var cur = new Date(p.start.getFullYear(), p.start.getMonth(), p.start.getDate());
+    while (cur.getTime() <= p.end.getTime()) {
+      var rec = (S.daily || {})[dayKey(cur.getTime())] || {};
+      var ms = rec.ms || 0, n = rec.n || 0;
+      totalMs += ms; plays += n;
+      if (ms > 0) {
+        activeDays++;
+        if (!maxDay || ms > maxDay.ms) maxDay = { day: dayKey(cur.getTime()), ms: ms };
+      }
+      cur.setDate(cur.getDate() + 1);
+    }
+    var totalDays = calDayDiff(p.end, p.start) + 1;
+    var now = new Date();
+    var elapsedDays = p.endTs <= now.getTime()
+      ? totalDays
+      : Math.min(totalDays, Math.max(1, calDayDiff(now, p.start) + 1));
+
+    // 周期内的连续观看会话（用于「看过什么」的明细；没有会话就退回累计）
+    var sess = (S.sessions || []).filter(function (x) {
+      return x && x.ms > 0 && x.at >= p.startTs && x.at <= p.endTs;
+    });
+    var msList = sess.map(function (x) { return x.ms; }).sort(function (a, b) { return a - b; });
+    var avgSess = msList.length ? msList.reduce(function (a, b) { return a + b; }, 0) / msList.length : 0;
+    var medianSess = msList.length ? msList[Math.floor(msList.length / 2)] : 0;
+    var longestSess = msList.length ? msList[msList.length - 1] : 0;
+
+    var st = collectStats();
+    var info = {};
+    st.items.forEach(function (it) { info[it.id] = it; });
+    var idMs = {};
+    sess.forEach(function (x) { if (x.id) idMs[x.id] = (idMs[x.id] || 0) + x.ms; });
+    var topItems = Object.keys(idMs).map(function (id) {
+      var it = info[id];
+      var m = S.meta[id] || {};
+      return {
+        id: id, ms: idMs[id],
+        title: it ? it.title : (m.t || '已删除的缓存'),
+        sub: it ? it.sub : (m.s || ''),
+        g: it ? it.g : (m.g || '')
+      };
+    }).sort(function (a, b) { return b.ms - a.ms; }).slice(0, 6);
+
+    var byGroup = {};
+    if (topItems.length) {
+      Object.keys(idMs).forEach(function (id) {
+        var it = info[id];
+        var g = it ? it.g : ((S.meta[id] || {}).g || '未分组');
+        byGroup[g] = (byGroup[g] || 0) + idMs[id];
+      });
+    } else {
+      st.groups.forEach(function (g) { byGroup[g.name] = g.ms; });
+    }
+    var groups = Object.keys(byGroup).map(function (name) { return { name: name, ms: byGroup[name] }; })
+      .sort(function (a, b) { return b.ms - a.ms; }).slice(0, 5);
+
+    // 上期对比
+    var prevBase = kind === 'year'
+      ? new Date(p.start.getFullYear() - 1, 6, 1).getTime()
+      : kind === 'month'
+        ? new Date(p.start.getFullYear(), p.start.getMonth() - 1, 15).getTime()
+        : p.startTs - 4 * 86400000;
+    var prevMs = periodMs(periodOf(kind, prevBase));
+    var deltaPct = prevMs > 0 ? Math.round((totalMs - prevMs) / prevMs * 100) : null;
+
+    return {
+      p: p, totalMs: totalMs, plays: plays, activeDays: activeDays,
+      totalDays: totalDays, elapsedDays: elapsedDays,
+      avgPerDayMs: elapsedDays ? totalMs / elapsedDays : 0,
+      maxDay: maxDay,
+      sessions: sess.length, avgSessMs: avgSess, medianSessMs: medianSess, longestSessMs: longestSess,
+      prevMs: prevMs, deltaPct: deltaPct,
+      topItems: topItems, groups: groups, allTime: st
+    };
+  }
+
+  function fmtReportTime(ts) {
+    var d = new Date(ts || Date.now());
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function buildReportPrompt(kind, ps) {
+    var name = REPORT_KIND[kind] || '报告';
+    var p = ps.p;
+    var L = [];
+    L.push('你是一个观看习惯分析师。请根据下面的本地观看统计，写一份中文「' + name + '」。');
+    L.push('周期：' + p.label + '（' + p.start.getFullYear() + '/' + (p.start.getMonth() + 1) + '/' + p.start.getDate() +
+      ' – ' + p.end.getFullYear() + '/' + (p.end.getMonth() + 1) + '/' + p.end.getDate() + '）');
+    L.push('');
+    L.push('写作要求：');
+    L.push('1. 直接给成品，不要寒暄，不要复述原始数据表，不要编造未给出的数字。');
+    L.push('2. 分四段，每段用「【…】」起头：【一句话总结】【本期亮点】【变化与趋势】【下期建议】；建议要具体可执行。');
+    L.push('3. 总字数 180~350 字；纯文本，段内可用「· 」列点，不要用 Markdown 表格或代码块。');
+    L.push('4. 如果本期记录很少，如实说明并给轻量建议，不要硬编。');
+    L.push('');
+    L.push('【本地统计】');
+    L.push('- 本期观看：' + fmtMinutes(ps.totalMs) + '，播放 ' + ps.plays + ' 次，活跃 ' +
+      ps.activeDays + ' / ' + ps.totalDays + ' 天，日均 ' + fmtMinutes(ps.avgPerDayMs));
+    if (ps.maxDay) L.push('- 单日最高：' + ps.maxDay.day + '（' + fmtMinutes(ps.maxDay.ms) + '）');
+    L.push('- 较上期：' + (ps.deltaPct === null
+      ? '上期无记录'
+      : (ps.deltaPct > 0 ? '+' : '') + ps.deltaPct + '%（上期 ' + fmtMinutes(ps.prevMs) + '）'));
+    if (ps.sessions) {
+      L.push('- 单次观看：' + ps.sessions + ' 段，平均 ' + fmtDur(ps.avgSessMs) + '，最长 ' +
+        fmtDur(ps.longestSessMs) + '，中位 ' + fmtDur(ps.medianSessMs));
+    }
+    if (ps.topItems.length) {
+      L.push('- 本期看得最多的视频：');
+      ps.topItems.forEach(function (x) {
+        L.push('  · ' + x.title + (x.sub ? ' / ' + x.sub : '') + '（' + x.g + '）：' + fmtMinutes(x.ms));
+      });
+    }
+    if (ps.groups.length) {
+      L.push('- ' + (ps.topItems.length ? '本期分组分布' : '累计分组分布（参考）') + '：' +
+        ps.groups.map(function (g) { return g.name + ' ' + fmtMinutes(g.ms); }).join('；'));
+    }
+    L.push('- 历史累计（仅供参考）：总时长 ' + fmtMinutes(ps.allTime.totalMs) + '，播放 ' +
+      ps.allTime.totalPlays + ' 次，' + ps.allTime.items.length + ' 个视频，' + ps.allTime.groups.length + ' 个分组');
+    return L.join('\n');
+  }
+
+  /* ---- 可视化报告：AI 文案 + 本地真实数据 ---- */
+
+  function defaultVisualSummary(ps) {
+    if (!ps.totalMs) return '这一期还没有观看记录，下一期再来看。';
+    return '这一期累计看了 ' + fmtHours(ps.totalMs) + '，播放 ' + ps.plays + ' 次，在 ' + ps.activeDays + ' 天里打开过缓存。';
+  }
+
+  function buildVisualPrompt(kind, ps) {
+    var name = REPORT_KIND[kind] || '报告';
+    var p = ps.p;
+    var L = [];
+    L.push('你是年度/周期报告策划，请为一位用户设计一份可视化「' + name + '」的文案。');
+    L.push('周期：' + p.label + '（' + p.start.getFullYear() + '/' + (p.start.getMonth() + 1) + '/' + p.start.getDate() +
+      ' – ' + p.end.getFullYear() + '/' + (p.end.getMonth() + 1) + '/' + p.end.getDate() + '）');
+    L.push('');
+    L.push('要求：只写文案，界面会自己把数字做成大字号卡片，所以文案里尽量少堆数字、绝对不要编造数字；语气像年度报告，有画面感但不浮夸。');
+    L.push('只输出一个 JSON 对象（不要 Markdown 代码块、不要解释），字段：');
+    L.push('{');
+    L.push('  "tag": "6~10 字的称号，贴合本期观看特征，有记忆点",');
+    L.push('  "tagline": "12~24 字的一句话副标题",');
+    L.push('  "summary": "一句话总结，28~50 字",');
+    L.push('  "highlight": "亮点点评，28~50 字，可以引用下面给出的真实数字",');
+    L.push('  "trend": "变化与趋势点评，28~50 字",');
+    L.push('  "advice": ["下期建议 1，14~26 字", "下期建议 2，14~26 字"],');
+    L.push('  "closing": "结尾寄语，18~34 字"');
+    L.push('}');
+    L.push('');
+    L.push('【本地统计】');
+    L.push('- 本期观看：' + fmtMinutes(ps.totalMs) + '，播放 ' + ps.plays + ' 次，活跃 ' +
+      ps.activeDays + ' / ' + ps.totalDays + ' 天，日均 ' + fmtMinutes(ps.avgPerDayMs));
+    if (ps.maxDay) L.push('- 单日最高：' + ps.maxDay.day + '（' + fmtMinutes(ps.maxDay.ms) + '）');
+    L.push('- 较上期：' + (ps.deltaPct === null
+      ? '上期无记录'
+      : (ps.deltaPct > 0 ? '+' : '') + ps.deltaPct + '%（上期 ' + fmtMinutes(ps.prevMs) + '）'));
+    if (ps.sessions) {
+      L.push('- 单次观看：' + ps.sessions + ' 段，平均 ' + fmtDur(ps.avgSessMs) + '，最长 ' +
+        fmtDur(ps.longestSessMs) + '，中位 ' + fmtDur(ps.medianSessMs));
+    }
+    if (ps.topItems.length) {
+      L.push('- 本期看得最多：' + ps.topItems.slice(0, 5).map(function (x) {
+        return x.title + (x.sub ? ' / ' + x.sub : '') + '（' + x.g + '，' + fmtMinutes(x.ms) + '）';
+      }).join('；'));
+    }
+    if (ps.groups.length) {
+      L.push('- ' + (ps.topItems.length ? '本期分组分布' : '累计分组分布（参考）') + '：' +
+        ps.groups.map(function (g) { return g.name + ' ' + fmtMinutes(g.ms); }).join('；'));
+    }
+    L.push('- 历史累计（仅供参考）：总时长 ' + fmtMinutes(ps.allTime.totalMs) + '，播放 ' +
+      ps.allTime.totalPlays + ' 次，' + ps.allTime.items.length + ' 个视频');
+    return L.join('\n');
+  }
+
+  function normalizeVisual(o, ps) {
+    function str(v, fb, max) {
+      var s = (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
+      return (s || fb).slice(0, max || 120);
+    }
+    var adv = [];
+    if (Array.isArray(o.advice)) {
+      o.advice.forEach(function (x) {
+        var s = (x == null ? '' : String(x)).replace(/\s+/g, ' ').trim();
+        if (s && adv.length < 3) adv.push(s.slice(0, 60));
+      });
+    } else if (typeof o.advice === 'string' && o.advice.trim()) {
+      adv.push(o.advice.replace(/\s+/g, ' ').trim().slice(0, 60));
+    }
+    if (!adv.length) adv.push('保持自己的节奏，下一期继续记下值得回看的内容。');
+    return {
+      tag: str(o.tag, '缓存旅人', 16),
+      tagline: str(o.tagline, '这一期，把时间交给了喜欢的内容。', 36),
+      summary: str(o.summary, defaultVisualSummary(ps), 100),
+      highlight: str(o.highlight, '每一段观看都算数，节奏由你掌握。', 100),
+      trend: str(o.trend, '和上期相比，你的观看节奏有了自己的形状。', 100),
+      advice: adv,
+      closing: str(o.closing, '下一期，继续记录。', 60)
+    };
+  }
+
+  /** 大数字拆分：小时（1 位小数）/ 分钟 / 秒 */
+  function bigDurParts(ms) {
+    ms = Math.max(0, ms || 0);
+    if (ms >= 3600000) {
+      var h = ms / 3600000;
+      if (h >= 10) return { n: Math.round(h), d: 0, u: '小时' };
+      return { n: Math.round(h * 10) / 10, d: 1, u: '小时' };
+    }
+    if (ms >= 60000) return { n: Math.round(ms / 60000), d: 0, u: '分钟' };
+    return { n: Math.round(ms / 1000), d: 0, u: '秒' };
+  }
+
+  function cntSpan(n, d, u, extra) {
+    return '<b class="st-big' + (extra ? ' ' + extra : '') + '">' +
+      '<span class="st-cnt" data-to="' + esc(String(n)) + '" data-dec="' + (d || 0) + '">' +
+      esc(d ? Number(n).toFixed(d) : String(n)) + '</span><em>' + esc(u) + '</em></b>';
+  }
+
+  /** 把一句文案拆成逐字浮现的 span（--i 控制延迟） */
+  function storyChars(text, cls) {
+    var s = String(text || ''), out = '', n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === ' ') { out += '<span class="st-sp"> </span>'; continue; }
+      out += '<span class="st-ch' + (cls ? ' ' + cls : '') + '" style="--i:' + n + '">' + esc(ch) + '</span>';
+      n++;
+    }
+    return out;
+  }
+
+  function storyRing(cls) {
+    return '<div class="st-ring' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><i></i><i></i><i></i></div>';
+  }
+
+  /** 漂浮粒子 + 呼吸光球（纯 CSS 动画；固定种子保证每次分布一致） */
+  function storyFxHTML() {
+    var seed = 20261226;
+    function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+    var h = '<div class="story-fx" aria-hidden="true">';
+    for (var i = 0; i < 18; i++) {
+      var x = (rnd() * 100).toFixed(1), y = (rnd() * 100).toFixed(1);
+      var sz = (1.4 + rnd() * 3).toFixed(1), t = (9 + rnd() * 11).toFixed(1);
+      var dl = (-rnd() * 16).toFixed(1), o = (0.12 + rnd() * 0.32).toFixed(2);
+      h += '<i style="left:' + x + '%;top:' + y + '%;width:' + sz + 'px;height:' + sz + 'px;--t:' + t + 's;--dl:' + dl + 's;--o:' + o + '"></i>';
+    }
+    h += '<b class="fx-orb a"></b><b class="fx-orb b"></b></div>';
+    return h;
+  }
+
+  /** 可视化报告的幻灯片：本地真实数据 + AI 文案（每页带自动翻页时长与分层动效） */
+  function storySlides(kind, ps, v) {
+    var p = ps.p;
+    var slides = [];
+    var seq = 0;
+    function kick(t) { seq++; return '<div class="st-kicker">' + pad2(seq) + ' · ' + esc(t) + '</div>'; }
+    var bp = bigDurParts(ps.totalMs);
+    var deltaTxt = ps.deltaPct === null ? '上期无记录' : ((ps.deltaPct > 0 ? '+' : '') + ps.deltaPct + '%');
+
+    // 1 封面：称号逐字砸下 + 旋转环
+    slides.push({ cls: 'st-cover-slide', dur: 4200, html:
+      '<div class="st-cover">' +
+        storyRing('st-ring-cover') +
+        '<div class="st-brand"><span class="st-mark">停云</span><span>' + esc(p.label) + '</span></div>' +
+        '<div class="st-cover-mid">' +
+          '<div class="st-kicker">' + esc(REPORT_KIND[kind] + ' · 可视化报告') + '</div>' +
+          '<h2 class="st-tag">' + storyChars(v.tag, 'st-tag-ch') + '</h2>' +
+          '<p class="st-tagline">' + esc(v.tagline) + '</p>' +
+        '</div>' +
+        '<div class="st-cover-foot">' +
+          '<div class="st-cover-stat">' + cntSpan(bp.n, bp.d, bp.u) + '<span>本期累计观看</span></div>' +
+          '<div class="st-hint">轻触继续 · 按住暂停 <i>→</i></div>' +
+        '</div>' +
+      '</div>' });
+
+    // 2 时间账本
+    var cmpMax = Math.max(ps.totalMs, ps.prevMs, 1);
+    slides.push({ dur: 5200, html:
+      kick('时间账本') +
+      '<h3 class="st-h3">这一期，你看了多久</h3>' +
+      '<div class="st-hero">' + cntSpan(bp.n, bp.d, bp.u) + '</div>' +
+      '<div class="st-facts">' +
+        '<div style="--i:0"><b>' + esc(fmtHours(ps.avgPerDayMs)) + '</b><span>日均</span></div>' +
+        '<div style="--i:1"><b>' + ps.plays + '<em>次</em></b><span>播放</span></div>' +
+        '<div style="--i:2"><b>' + esc(deltaTxt) + '</b><span>较上期</span></div>' +
+      '</div>' +
+      '<div class="st-cmp">' +
+        '<div class="st-cmp-row"><span>上期</span><i><em style="width:' + (ps.prevMs ? Math.max(4, ps.prevMs / cmpMax * 100).toFixed(1) : 0) + '%"></em></i><b>' + esc(fmtHours(ps.prevMs)) + '</b></div>' +
+        '<div class="st-cmp-row now"><span>本期</span><i><em style="width:' + (ps.totalMs ? Math.max(4, ps.totalMs / cmpMax * 100).toFixed(1) : 0) + '%"></em></i><b>' + esc(fmtHours(ps.totalMs)) + '</b></div>' +
+      '</div>' });
+
+    // 3 活跃节奏（热力格逐格点亮）
+    var cells = [];
+    var cur = new Date(p.start.getFullYear(), p.start.getMonth(), p.start.getDate());
+    var mx = 1;
+    while (cur.getTime() <= p.end.getTime()) {
+      var rec = (S.daily || {})[dayKey(cur.getTime())] || {};
+      var msd = rec.ms || 0;
+      if (msd > mx) mx = msd;
+      cells.push({ key: dayKey(cur.getTime()), m: cur.getMonth() + 1, d: cur.getDate(), ms: msd, wd: (cur.getDay() + 6) % 7 });
+      cur.setDate(cur.getDate() + 1);
+    }
+    var gridCls = kind === 'week' ? 'g-week' : kind === 'month' ? 'g-month' : 'g-year';
+    var offset = cells.length ? cells[0].wd : 0;
+    var todayK = dayKey(Date.now());
+    var step = kind === 'week' ? 75 : kind === 'month' ? 26 : 3;
+    var grid = '<div class="st-heat ' + gridCls + '">';
+    if (kind !== 'week') for (var bi = 0; bi < offset; bi++) grid += '<i class="st-blank"></i>';
+    cells.forEach(function (x, ci) {
+      var lv = x.ms <= 0 ? 0 : Math.min(4, Math.max(1, Math.ceil(x.ms / mx * 4)));
+      var cls = 'lv' + lv + (ps.maxDay && x.key === ps.maxDay.day ? ' max' : '') + (x.key === todayK ? ' today' : '');
+      grid += '<i class="' + cls + '" style="--d:' + Math.round(260 + ci * step) + 'ms" title="' + x.m + '/' + x.d + ' · ' + esc(fmtMinutes(x.ms)) + '"></i>';
+    });
+    grid += '</div>';
+    var heatWk = kind === 'week'
+      ? '<div class="st-heat-wk g-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>'
+      : '';
+    slides.push({ dur: 6000, html:
+      kick('活跃节奏') +
+      '<h3 class="st-h3">在 <em>' + ps.activeDays + '</em> 天里打开了缓存</h3>' +
+      '<p class="st-lead">共 ' + ps.totalDays + ' 天' +
+        (ps.maxDay ? '，单日最高 ' + esc(ps.maxDay.day.slice(5).replace('-', '/')) + '（' + esc(fmtMinutes(ps.maxDay.ms)) + '）' : '') + '</p>' +
+      heatWk + grid });
+
+    // 4 看得最多（逐行飞入 + 进度条延迟生长）
+    if (ps.topItems.length) {
+      var topMax = ps.topItems[0].ms || 1;
+      var list = ps.topItems.slice(0, 4).map(function (x, i) {
+        return '<div class="st-rank-row" style="--i:' + i + '">' +
+          '<span class="st-rank-no">' + pad2(i + 1) + '</span>' +
+          '<span class="st-rank-main"><b>' + esc(x.title) + '</b>' +
+            '<small>' + esc((x.sub ? x.sub + ' · ' : '') + (x.g || '未分组')) + '</small>' +
+            '<i class="st-rank-bar"><em style="width:' + Math.max(4, x.ms / topMax * 100).toFixed(1) + '%"></em></i>' +
+          '</span>' +
+          '<span class="st-rank-val">' + esc(fmtMinutes(x.ms)) + '</span>' +
+        '</div>';
+      }).join('');
+      slides.push({ dur: 5200, html:
+        kick('看得最多') +
+        '<h3 class="st-h3">反复打开的那几个</h3>' +
+        '<div class="st-rank">' + list + '</div>' });
+    }
+
+    // 5 分组口味（百分比数字滚动）
+    if (ps.groups.length) {
+      var gSum = ps.groups.reduce(function (a, g) { return a + (g.ms || 0); }, 0) || 1;
+      var gMax = ps.groups[0].ms || 1;
+      var gRows = ps.groups.slice(0, 4).map(function (g, i) {
+        var pct = Math.round(g.ms / gSum * 100);
+        return '<div class="st-grp-row" style="--i:' + i + '">' +
+          '<span class="st-grp-pct"><span class="st-cnt" data-to="' + pct + '" data-dec="0">' + pct + '</span><em>%</em></span>' +
+          '<span class="st-grp-main"><b>' + esc(g.name) + '</b>' +
+            '<i class="st-rank-bar"><em style="width:' + Math.max(4, g.ms / gMax * 100).toFixed(1) + '%"></em></i></span>' +
+          '<span class="st-rank-val">' + esc(fmtMinutes(g.ms)) + '</span>' +
+        '</div>';
+      }).join('');
+      slides.push({ dur: 5200, html:
+        kick('口味坐标') +
+        '<h3 class="st-h3">' + (ps.topItems.length ? '时间都花在了这些分组' : '累计分组回顾') + '</h3>' +
+        '<div class="st-grps">' + gRows + '</div>' });
+    }
+
+    // 6 观看耐心
+    if (ps.sessions) {
+      var ap = bigDurParts(ps.avgSessMs);
+      slides.push({ dur: 5000, html:
+        kick('观看耐心') +
+        '<h3 class="st-h3">平均每次坐下来看完一段</h3>' +
+        '<div class="st-hero">' + cntSpan(ap.n, ap.d, ap.u) + '</div>' +
+        '<div class="st-facts">' +
+          '<div style="--i:0"><b>' + esc(fmtDur(ps.longestSessMs)) + '</b><span>最长一次</span></div>' +
+          '<div style="--i:1"><b>' + esc(fmtDur(ps.medianSessMs)) + '</b><span>中位数</span></div>' +
+          '<div style="--i:2"><b>' + ps.sessions + '<em>段</em></b><span>连续观看</span></div>' +
+        '</div>' });
+    }
+
+    // 7 AI 点评（逐字浮现 + 分段滑入）
+    var advHtml = v.advice.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('');
+    slides.push({ cls: 'st-ai-slide', dur: 9000, html:
+      '<div class="st-kicker">AI 点评</div>' +
+      '<div class="st-quote-mark">“</div>' +
+      '<p class="st-quote">' + storyChars(v.summary, 'st-quote-ch') + '</p>' +
+      '<div class="st-ai-rows">' +
+        '<div class="st-ai-row" style="--i:0"><span>亮点</span><p>' + esc(v.highlight) + '</p></div>' +
+        '<div class="st-ai-row" style="--i:1"><span>趋势</span><p>' + esc(v.trend) + '</p></div>' +
+        '<div class="st-ai-row" style="--i:2"><span>建议</span><ul>' + advHtml + '</ul></div>' +
+      '</div>' });
+
+    // 8 结尾
+    slides.push({ cls: 'st-end-slide', dur: 0, html:
+      '<div class="st-end">' +
+        storyRing('st-ring-end') +
+        '<div class="st-mark">停云</div>' +
+        '<h3 class="st-end-title">' + storyChars(v.closing, 'st-end-ch') + '</h3>' +
+        '<p class="st-end-meta">' + esc(p.label) + ' · ' + esc(p.range) + '</p>' +
+        '<div class="st-end-btns">' +
+          '<button class="st-btn primary" data-story="replay">再看一遍</button>' +
+          '<button class="st-btn" data-story="copy">复制文案</button>' +
+          '<button class="st-btn ghost" data-story="close">完成</button>' +
+        '</div>' +
+      '</div>' });
+
+    return slides;
+  }
+
+  /* ---- 可视化报告全屏播放器（故事页 / 自动翻页 / 按住暂停 / 分层动效） ---- */
+
+  var story = { open: false, kind: 'week', idx: 0, dir: 0, slides: [], data: null, key: '', touchAt: 0, pressAt: 0, holdTimer: 0, prevOverflow: '' };
+
+  function openStory(kind) {
+    kind = REPORT_KIND[kind] ? kind : 'week';
+    var ps = periodStats(kind);
+    var mem = visualStore[ps.p.key];
+    if (!mem || !mem.data) { toast('还没有可视化报告，先生成一份'); return; }
+    if (story.open) closeStory();
+    story.open = true;
+    story.kind = kind;
+    story.idx = 0;
+    story.dir = 0;
+    story.key = ps.p.key;
+    story.data = mem.data;
+    story.pressAt = 0;
+    story.slides = storySlides(kind, ps, mem.data);
+    story.prevOverflow = document.body.style.overflow || '';
+    var el = $('story'), stage = $('storyStage');
+    if (!el || !stage) return;
+    stage.innerHTML =
+      storyFxHTML() +
+      '<div class="story-top">' +
+        '<div class="story-prog" id="storyProg">' +
+          story.slides.map(function () { return '<i><em></em></i>'; }).join('') +
+        '</div>' +
+        '<button class="story-auto' + (storyAuto ? ' on' : '') + '" data-story="auto" type="button" aria-label="切换自动翻页">' + (storyAuto ? '自动' : '手动') + '</button>' +
+        '<button class="story-x" data-story="close" aria-label="关闭报告">×</button>' +
+      '</div>' +
+      '<div class="story-body" id="storyBody"></div>' +
+      '<div class="story-nav">' +
+        '<button class="story-arrow" data-story="prev" aria-label="上一页">‹</button>' +
+        '<span class="story-count" id="storyCount"></span>' +
+        '<button class="story-arrow" data-story="next" aria-label="下一页">›</button>' +
+      '</div>';
+    el.hidden = false;
+    el.classList.remove('paused');
+    el.classList.toggle('auto-off', !storyAuto);
+    el.style.setProperty('--px', '0');
+    el.style.setProperty('--py', '0');
+    el.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    paintStory();
+  }
+
+  /** 同步自动 / 手动翻页 UI 与当前进度条动画 */
+  function syncStoryAuto(restart) {
+    var el = $('story');
+    if (!el) return;
+    el.classList.toggle('auto-off', !storyAuto);
+    var btn = el.querySelector('[data-story="auto"]');
+    if (btn) {
+      btn.classList.toggle('on', storyAuto);
+      btn.textContent = storyAuto ? '自动' : '手动';
+    }
+    var bar = el.querySelector('#storyProg i.on');
+    var s = story.slides[story.idx] || {};
+    if (bar) {
+      var em = bar.querySelector('em');
+      var manual = !storyAuto || !s.dur;
+      bar.classList.toggle('manual', manual);
+      if (em) {
+        em.style.animationDuration = (s.dur || 0) + 'ms';
+        if (restart && !manual) {
+          em.style.animation = 'none';
+          void em.offsetWidth;
+          em.style.animation = '';
+          em.style.animationDuration = (s.dur || 0) + 'ms';
+        }
+      }
+    }
+  }
+
+  function toggleStoryAuto() {
+    storyAuto = !storyAuto;
+    try { localStorage.setItem('bcm.storyAuto', storyAuto ? '1' : '0'); } catch (e) { /* ignore */ }
+    var el = $('story');
+    if (el) el.classList.remove('paused');
+    syncStoryAuto(true);
+    toast(storyAuto ? '已开启自动翻页' : '已切换为手动翻页');
+  }
+
+  function closeStory() {
+    if (!story.open) return;
+    story.open = false;
+    clearTimeout(story.holdTimer);
+    var el = $('story'), stage = $('storyStage');
+    if (el) {
+      el.hidden = true;
+      el.classList.remove('paused');
+      el.setAttribute('aria-hidden', 'true');
+    }
+    if (stage) stage.innerHTML = '';
+    document.body.style.overflow = story.prevOverflow || '';
+    story.prevOverflow = '';
+  }
+
+  function paintStory() {
+    if (!story.open) return;
+    var s = story.slides[story.idx] || story.slides[0];
+    var body = $('storyBody');
+    if (!body || !s) return;
+    var dirCls = story.dir > 0 ? ' dir-next' : story.dir < 0 ? ' dir-prev' : ' dir-init';
+    // 旧页留一层做模糊退场，避免硬切
+    var old = body.querySelector('.st-slide');
+    if (old) {
+      old.className = 'st-leaving' + dirCls;
+      old.setAttribute('aria-hidden', 'true');
+      (function (dead) {
+        setTimeout(function () { if (dead.parentNode) dead.parentNode.removeChild(dead); }, 440);
+      })(old);
+    }
+    body.insertAdjacentHTML('beforeend',
+      '<section class="st-slide' + (s.cls ? ' ' + s.cls : '') + dirCls + '" data-i="' + story.idx + '">' + s.html + '</section>');
+    body.scrollTop = 0;
+
+    var prog = $('storyProg');
+    if (prog) {
+      for (var i = 0; i < prog.children.length; i++) {
+        var bar = prog.children[i];
+        var em = bar.querySelector('em');
+        if (i < story.idx) bar.className = 'done';
+        else if (i === story.idx) {
+          bar.className = 'on' + ((!storyAuto || !s.dur) ? ' manual' : '');
+          if (em) em.style.animationDuration = (s.dur || 0) + 'ms';
+        } else bar.className = '';
+      }
+    }
+    var count = $('storyCount');
+    if (count) count.textContent = (story.idx + 1) + ' / ' + story.slides.length;
+    var prev = document.querySelector('#storyStage [data-story="prev"]');
+    var next = document.querySelector('#storyStage [data-story="next"]');
+    if (prev) prev.disabled = story.idx <= 0;
+    if (next) next.disabled = story.idx >= story.slides.length - 1;
+    animateStoryNums(body);
+  }
+
+  function storyMove(delta) {
+    if (!story.open) return;
+    var n = story.idx + delta;
+    if (n < 0 || n >= story.slides.length) return;
+    story.dir = delta > 0 ? 1 : -1;
+    story.idx = n;
+    paintStory();
+  }
+
+  function animateStoryNums(root) {
+    var reduce = false;
+    try { reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { /* ignore */ }
+    var els = root ? root.querySelectorAll('.st-cnt') : [];
+    for (var i = 0; i < els.length; i++) {
+      (function (el) {
+        var to = parseFloat(el.getAttribute('data-to')) || 0;
+        var dec = parseInt(el.getAttribute('data-dec') || '0', 10) || 0;
+        if (reduce || to <= 0 || !window.requestAnimationFrame) {
+          el.textContent = dec ? to.toFixed(dec) : String(Math.round(to));
+          return;
+        }
+        var t0 = 0, dur = 1100;
+        el.textContent = dec ? (0).toFixed(dec) : '0';
+        function step(ts) {
+          if (!t0) t0 = ts;
+          var k = Math.min(1, (ts - t0) / dur);
+          var e = k >= 1 ? 1 : 1 - Math.pow(2, -10 * k);
+          el.textContent = dec ? (to * e).toFixed(dec) : String(Math.round(to * e));
+          if (k < 1 && el.isConnected) requestAnimationFrame(step);
+          else el.textContent = dec ? to.toFixed(dec) : String(Math.round(to));
+        }
+        requestAnimationFrame(step);
+      })(els[i]);
+    }
+  }
+
+  function storyText(kind, ps, v) {
+    var lines = [];
+    lines.push(ps.p.label + ' · ' + REPORT_KIND[kind]);
+    lines.push('称号：' + v.tag + ' —— ' + v.tagline);
+    lines.push('本期时长 ' + fmtHours(ps.totalMs) + ' ｜ 播放 ' + ps.plays + ' 次 ｜ 活跃 ' + ps.activeDays + '/' + ps.totalDays + ' 天' +
+      (ps.deltaPct === null ? '' : ' ｜ 较上期 ' + (ps.deltaPct > 0 ? '+' : '') + ps.deltaPct + '%'));
+    if (ps.maxDay) lines.push('单日最高：' + ps.maxDay.day + '（' + fmtMinutes(ps.maxDay.ms) + '）');
+    if (ps.topItems.length) {
+      lines.push('看得最多：' + ps.topItems.slice(0, 3).map(function (x) { return x.title + '（' + fmtMinutes(x.ms) + '）'; }).join('、'));
+    }
+    lines.push('');
+    lines.push('总结：' + v.summary);
+    lines.push('亮点：' + v.highlight);
+    lines.push('趋势：' + v.trend);
+    lines.push('建议：');
+    v.advice.forEach(function (a) { lines.push('· ' + a); });
+    lines.push(v.closing);
+    lines.push('—— 停云 · ' + ps.p.label);
+    return lines.join('\n');
+  }
+
+  function copyStoryText(btn) {
+    if (!story.data) return;
+    var txt = storyText(story.kind, periodStats(story.kind), story.data);
+    var done = function () {
+      if (btn) {
+        btn.textContent = '已复制';
+        setTimeout(function () { if (btn) btn.textContent = '复制文案'; }, 1600);
+      }
+      toast('已复制报告文案');
+    };
+    var fail = function () { toast('复制失败，可长按文字手动选择'); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(done).catch(fail);
+      } else fail();
+    } catch (e) { fail(); }
+  }
+
+  function bindStory() {
+    var el = $('story');
+    if (!el) return;
+    el.addEventListener('click', function (e) {
+      var actEl = e.target.closest('[data-story]');
+      if (actEl) {
+        var a = actEl.getAttribute('data-story');
+        if (a === 'close') closeStory();
+        else if (a === 'prev') storyMove(-1);
+        else if (a === 'next') storyMove(1);
+        else if (a === 'replay') {
+          story.dir = 0; story.idx = 0;
+          el.classList.remove('paused');
+          paintStory();
+        }
+        else if (a === 'copy') copyStoryText(actEl);
+        else if (a === 'auto') toggleStoryAuto();
+        return;
+      }
+      if (e.target.closest('.story-top') || e.target.closest('.story-nav')) return;
+      if (Date.now() - story.touchAt < 400) return;
+      // 点画面左侧 1/4 回上一页，其余翻下一页（QQ 音乐年度报告式）
+      var r = el.getBoundingClientRect();
+      var x = e.clientX - r.left;
+      if (x < r.width * 0.24) storyMove(-1); else storyMove(1);
+    });
+
+    // 自动翻页：当前进度条走完 → 下一页
+    el.addEventListener('animationend', function (e) {
+      var t = e.target;
+      if (!t || t.tagName !== 'EM' || e.animationName !== 'stProgFill') return;
+      if (!story.open || !storyAuto || el.classList.contains('paused')) return;
+      var bar = t.parentNode;
+      if (!bar || !bar.parentNode || bar.parentNode.id !== 'storyProg') return;
+      storyMove(1);
+    });
+
+    // 按住暂停自动翻页（轻触仍翻页）
+    function pressStart(e) {
+      if (!story.open || (e.target && e.target.closest('button'))) return;
+      if (e.type === 'mousedown' && e.button !== 0) return;
+      story.pressAt = Date.now();
+      clearTimeout(story.holdTimer);
+      story.holdTimer = setTimeout(function () {
+        if (story.open) el.classList.add('paused');
+      }, 170);
+    }
+    function pressEnd() {
+      clearTimeout(story.holdTimer);
+      el.classList.remove('paused');
+      if (story.pressAt && Date.now() - story.pressAt > 380) story.touchAt = Date.now();
+      story.pressAt = 0;
+    }
+    el.addEventListener('mousedown', pressStart);
+    el.addEventListener('mouseup', pressEnd);
+    el.addEventListener('mouseleave', pressEnd);
+    el.addEventListener('touchstart', pressStart, { passive: true });
+    el.addEventListener('touchend', pressEnd, { passive: true });
+    el.addEventListener('touchcancel', pressEnd, { passive: true });
+
+    // 鼠标移动时的轻微视差：粒子/光球跟着偏移
+    el.addEventListener('pointermove', function (e) {
+      if (e.pointerType === 'touch' || !story.open) return;
+      var r = el.getBoundingClientRect();
+      var px = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
+      var py = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
+      el.style.setProperty('--px', (px * 16).toFixed(1));
+      el.style.setProperty('--py', (py * 16).toFixed(1));
+    });
+    el.addEventListener('pointerleave', function () {
+      el.style.setProperty('--px', '0');
+      el.style.setProperty('--py', '0');
+    });
+
+    var tx = 0, ty = 0, tracking = false;
+    el.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1 || e.target.closest('button')) { tracking = false; return; }
+      tracking = true; tx = e.touches[0].clientX; ty = e.touches[0].clientY;
+    }, { passive: true });
+    el.addEventListener('touchend', function (e) {
+      if (!tracking || !e.changedTouches.length) return;
+      tracking = false;
+      var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+      if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+        story.touchAt = Date.now();
+        storyMove(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+    document.addEventListener('keydown', function (e) {
+      if (!story.open) return;
+      if (e.key === 'Escape') { closeStory(); return; }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ' || e.key === 'PageDown') {
+        e.preventDefault(); storyMove(1); return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault(); storyMove(-1);
+      }
+    });
+  }
+
+  /** 文字版报告正文区（HTML 片段） */
+  function textBodyHTML(name, key, busy, err, hasAi) {
+    var mem = reportStore[key];
+    var h = '';
+    if (busy) {
+      h += '<div class="report-body report-wait"><div class="spinner"></div><p>AI 正在根据' + name + '数据写报告…</p></div>';
+    } else if (mem && mem.text) {
+      h += '<div class="report-body report-text">' + esc(mem.text) + '</div>';
+      if (err) h += '<p class="report-err-line">重新生成失败：' + esc(err) + '</p>';
+      h += '<div class="report-foot"><span>' + esc(fmtReportTime(mem.at)) + ' 生成 · ' + (mem.auto ? '自动' : '手动') + '</span>' +
+        (hasAi
+          ? '<button class="btn tiny plain" data-act="reportgen">重新生成</button>'
+          : '<button class="btn tiny plain" data-act="aireportcfg">去配置</button>') +
+        '</div>';
+    } else if (!hasAi) {
+      h += '<div class="report-body report-empty"><p>还没有配置 AI 接口和 Key。配置后就能根据上面的统计生成' + name + '。</p>' +
+        '<button class="btn tiny primary" data-act="aireportcfg">去配置 AI</button></div>';
+    } else if (err) {
+      h += '<div class="report-body report-empty report-err"><p>生成失败：' + esc(err) + '</p>' +
+        '<button class="btn tiny primary" data-act="reportgen">重试</button></div>';
+    } else {
+      h += '<div class="report-body report-empty"><p>还没有' + name + '。点下面按钮，让 AI 根据本期统计写一份。</p>' +
+        '<button class="btn tiny primary" data-act="reportgen">生成' + name + '</button></div>';
+    }
+    return h;
+  }
+
+  /** 可视化版报告预览区（HTML 片段） */
+  function visualBodyHTML(kind, name, ps, busy, err, hasAi) {
+    var key = ps.p.key;
+    var mem = visualStore[key];
+    var h = '';
+    if (busy) {
+      h += '<div class="report-body report-wait"><div class="spinner"></div><p>AI 正在设计可视化' + name + '…</p></div>';
+    } else if (mem && mem.data) {
+      var v = mem.data;
+      var pages = storySlides(kind, ps, v).length;
+      h += '<div class="report-body story-prev">' +
+        '<span class="story-prev-tag">' + esc(v.tag) + '</span>' +
+        '<p class="story-prev-line">' + esc(v.tagline) + '</p>' +
+        '<p class="story-prev-sum">' + esc(v.summary) + '</p>' +
+        '<div class="story-prev-strip"><i></i><i></i><i></i><i></i><i></i><span>' + name + ' · ' + pages + ' 页可翻页卡片</span></div>' +
+      '</div>';
+      if (err) h += '<p class="report-err-line">重新生成失败：' + esc(err) + '</p>';
+      h += '<div class="report-foot"><span>' + esc(fmtReportTime(mem.at)) + ' 生成 · ' + (mem.auto ? '自动' : '手动') + '</span>' +
+        '<span class="report-foot-btns">' +
+          (hasAi
+            ? '<button class="btn tiny plain" data-act="reportvgen">重新生成</button>'
+            : '<button class="btn tiny plain" data-act="aireportcfg">去配置</button>') +
+          '<button class="btn tiny primary" data-act="storyopen">播放报告</button>' +
+        '</span></div>';
+    } else if (!hasAi) {
+      h += '<div class="report-body report-empty"><p>还没有配置 AI 接口和 Key。配置后就能把上面的统计生成可翻页的可视化' + name + '。</p>' +
+        '<button class="btn tiny primary" data-act="aireportcfg">去配置 AI</button></div>';
+    } else if (err) {
+      h += '<div class="report-body report-empty report-err"><p>生成失败：' + esc(err) + '</p>' +
+        '<button class="btn tiny primary" data-act="reportvgen">重试</button></div>';
+    } else {
+      h += '<div class="report-body report-empty"><p>还没有可视化' + name + '。点下面按钮，让 AI 把本期统计设计成可翻页的报告。</p>' +
+        '<button class="btn tiny primary" data-act="reportvgen">生成可视化' + name + '</button></div>';
+    }
+    return h;
+  }
+
+  function reportPanelHTML() {
+    var kind = REPORT_KIND[reportTab] ? reportTab : 'week';
+    var ps = periodStats(kind);
+    var key = ps.p.key;
+    var isVisual = reportFmt !== 'text';
+    var busy = isVisual ? !!visualBusy[key] : !!reportBusy[key];
+    var err = isVisual ? (visualErr[key] || '') : (reportErr[key] || '');
+    var cfg = loadAiCfg();
+    var hasAi = !!(cfg.url && cfg.key && cfg.model);
+    var empty = !(ps.totalMs > 0 || ps.plays > 0);
+    var name = REPORT_KIND[kind];
+    var deltaTxt = ps.deltaPct === null ? '—' : ((ps.deltaPct > 0 ? '+' : '') + ps.deltaPct + '%');
+
+    var h = '<div class="panel report-panel" id="reportPanel">';
+    h += '<div class="panel-hd"><span>AI 报告</span>' +
+      '<span class="report-hd-sub">' + (isVisual ? '可视化生成' : '文字总结') + '</span></div>';
+
+    h += '<div class="report-tabs" role="tablist" aria-label="报告周期">';
+    ['week', 'month', 'year'].forEach(function (k) {
+      h += '<button class="rtab' + (k === kind ? ' on' : '') + '" role="tab" aria-selected="' + (k === kind) +
+        '" data-report-tab="' + k + '">' + REPORT_KIND[k] + '</button>';
+    });
+    h += '</div>';
+
+    // 文字版 / 可视化版 自选 + 自动生成开关
+    h += '<div class="report-tools">' +
+      '<div class="report-fmt" role="tablist" aria-label="报告形态">' +
+        '<button class="rftab' + (!isVisual ? ' on' : '') + '" role="tab" aria-selected="' + (!isVisual) + '" data-report-fmt="text">文字版</button>' +
+        '<button class="rftab' + (isVisual ? ' on' : '') + '" role="tab" aria-selected="' + isVisual + '" data-report-fmt="visual">可视化版</button>' +
+      '</div>' +
+      '<label class="switch" title="自动生成：进入统计页或切换周期时自动生成当期报告">' +
+      '<input type="checkbox" id="reportAuto"' + (reportAuto ? ' checked' : '') + ' aria-label="自动生成报告"><i></i>' +
+      '<em>' + (reportAuto ? '自动' : '手动') + '</em></label>' +
+    '</div>';
+
+    h += '<div class="report-period"><b>' + esc(ps.p.label) + '</b><span>' + esc(ps.p.range) + '</span></div>';
+
+    // 本期统计摘要与报告放在同一块里
+    h += '<div class="report-facts">' +
+      '<div><b>' + esc(fmtHours(ps.totalMs)) + '</b><span>本期时长</span></div>' +
+      '<div><b>' + esc(String(ps.plays)) + '</b><span>播放次数</span></div>' +
+      '<div><b>' + esc(String(ps.activeDays)) + '</b><span>活跃天数</span></div>' +
+      '<div><b>' + esc(deltaTxt) + '</b><span>较上期</span></div>' +
+    '</div>';
+
+    if (empty) {
+      h += '<div class="report-body report-empty"><p>这个周期还没有观看记录，先去看几个视频，再回来生成' + name + '。</p></div>';
+    } else if (isVisual) {
+      h += visualBodyHTML(kind, name, ps, busy, err, hasAi);
+    } else {
+      h += textBodyHTML(name, key, busy, err, hasAi);
+    }
+
+    h += '<p class="panel-note report-note">' +
+      (reportAuto
+        ? '自动已开启：进入统计页或切到某个周期时，若当期还没有报告会自动生成；已有报告不会重复调用。'
+        : '手动模式：点「生成」才会调用 AI。打开右上角开关后，进入统计页会自动生成当期报告。') +
+      '报告只保存在本机。</p>';
+    h += '</div>';
+    return h;
+  }
+
+  function paintReportPanel() {
+    var box = $('reportPanel');
+    if (box) box.outerHTML = reportPanelHTML();
+  }
+
+  function selectReportTab(kind) {
+    if (!REPORT_KIND[kind]) return;
+    reportTab = kind;
+    if (S.tab === 'stats') paintReportPanel();
+    maybeAutoReport();
+  }
+
+  /** 切换文字版 / 可视化版（记住选择） */
+  function selectReportFmt(fmt) {
+    if (fmt !== 'text' && fmt !== 'visual') return;
+    if (reportFmt === fmt) return;
+    reportFmt = fmt;
+    saveReports();
+    if (S.tab === 'stats') paintReportPanel();
+    maybeAutoReport();
+  }
+
+  function generateReport(kind, force) {
+    if (!REPORT_KIND[kind]) return;
+    var ps = periodStats(kind);
+    var key = ps.p.key;
+    if (reportBusy[key]) return;
+    if (!force && reportStore[key] && reportStore[key].text) return;
+    if (!(ps.totalMs > 0 || ps.plays > 0)) {
+      if (force) toast('这个周期还没有观看记录');
+      return;
+    }
+    var cfg = loadAiCfg();
+    if (!(cfg.url && cfg.key && cfg.model)) {
+      if (force) { toast('先配置 AI 接口和 Key'); if (S.tab === 'stats') paintReportPanel(); }
+      return;
+    }
+    reportTab = kind;
+    reportBusy[key] = true;
+    reportErr[key] = '';
+    if (S.tab === 'stats') paintReportPanel();
+    aiChat(buildReportPrompt(kind, ps)).then(function (txt) {
+      reportBusy[key] = false;
+      if (!txt) {
+        reportErr[key] = '模型没有返回内容';
+      } else {
+        reportStore[key] = { text: txt, at: Date.now(), kind: kind, label: ps.p.label, auto: !force };
+        pruneReports();
+        saveReports();
+      }
+      if (S.tab === 'stats') paintReportPanel();
+    }).catch(function (e) {
+      reportBusy[key] = false;
+      reportErr[key] = String((e && e.message) || e || '请求失败');
+      if (S.tab === 'stats') paintReportPanel();
+    });
+  }
+
+  /** 可视化版：AI 出文案 JSON + 本地真实数据拼成翻页卡片 */
+  function generateVisual(kind, force, openAfter) {
+    if (!REPORT_KIND[kind]) return;
+    var ps = periodStats(kind);
+    var key = ps.p.key;
+    if (visualBusy[key]) return;
+    if (!force && visualStore[key] && visualStore[key].data) return;
+    if (!(ps.totalMs > 0 || ps.plays > 0)) {
+      if (force) toast('这个周期还没有观看记录');
+      return;
+    }
+    var cfg = loadAiCfg();
+    if (!(cfg.url && cfg.key && cfg.model)) {
+      if (force) { toast('先配置 AI 接口和 Key'); if (S.tab === 'stats') paintReportPanel(); }
+      return;
+    }
+    reportTab = kind;
+    visualBusy[key] = true;
+    visualErr[key] = '';
+    if (S.tab === 'stats') paintReportPanel();
+    aiChat(buildVisualPrompt(kind, ps)).then(function (txt) {
+      visualBusy[key] = false;
+      var obj = extractJson(txt);
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        visualErr[key] = 'AI 返回的内容不是有效 JSON';
+      } else {
+        visualStore[key] = { data: normalizeVisual(obj, ps), at: Date.now(), kind: kind, label: ps.p.label, auto: !force };
+        pruneReports();
+        saveReports();
+      }
+      var okData = visualStore[key] && visualStore[key].data && !visualErr[key];
+      if (openAfter && okData) openStory(kind);
+      if (S.tab === 'stats') paintReportPanel();
+    }).catch(function (e) {
+      visualBusy[key] = false;
+      visualErr[key] = String((e && e.message) || e || '请求失败');
+      if (S.tab === 'stats') paintReportPanel();
+    });
+  }
+
+  /** 自动模式：进统计页 / 切周期时，当前形态的当期报告还没生成才请求一次；失败后等手动重试 */
+  function maybeAutoReport() {
+    if (!reportAuto || S.tab !== 'stats') return;
+    var kind = REPORT_KIND[reportTab] ? reportTab : 'week';
+    var ps = periodStats(kind);
+    var key = ps.p.key;
+    if (!(ps.totalMs > 0 || ps.plays > 0)) return;
+    var cfg = loadAiCfg();
+    if (!(cfg.url && cfg.key && cfg.model)) return;
+    if (reportFmt === 'text') {
+      if (reportBusy[key] || reportErr[key]) return;
+      if (reportStore[key] && reportStore[key].text) return;
+      generateReport(kind, false);
+    } else {
+      if (visualBusy[key] || visualErr[key]) return;
+      if (visualStore[key] && visualStore[key].data) return;
+      generateVisual(kind, false);
+    }
+  }
+
   function renderStatsPage() {
     var st = collectStats();
     var h = '<div class="page-hd"><h2>观看统计</h2>' +
@@ -4305,6 +5472,9 @@
         statBox(st.items.length, '看过的视频') +
         statBox(st.groups.length, '涉及分组') +
       '</div>';
+
+      // AI 周报 / 月报 / 年报：和上面的统计摘要合并在一块
+      h += reportPanelHTML();
 
       // 近 7 天趋势
       var days = [];
@@ -4415,6 +5585,7 @@
 
     $('pageStats').innerHTML = h;
     window.__statsSummary = buildStatsText();
+    maybeAutoReport();
   }
 
   /** 通用对话（复用已保存的 AI 配置） */
@@ -4504,7 +5675,7 @@
     '</div></div>';
 
     h += '<div class="panel"><div class="panel-hd"><span>关于</span></div>' +
-      '<div class="kv"><span>版本</span><b>' + esc((NATIVE && window.BiliNative.version) ? window.BiliNative.version() : '4.0.0') + '</b></div>' +
+      '<div class="kv"><span>版本</span><b>' + esc((NATIVE && window.BiliNative.version) ? window.BiliNative.version() : '4.4.0') + '</b></div>' +
       '<p class="panel-note">完全离线：解析、播放都在本机完成，不上传任何文件。' +
       'AI 只在你填了接口后联网，且只发送标题。</p>' +
       '<div class="btn-row" style="margin-top:10px">' +
@@ -4519,10 +5690,20 @@
     var rb = e.target.closest('[data-root]');
     if (rb) { nativeScan(rb.getAttribute('data-root')); return; }
 
+    var rtab = e.target.closest('[data-report-tab]');
+    if (rtab) { selectReportTab(rtab.getAttribute('data-report-tab')); return; }
+
+    var rfmt = e.target.closest('[data-report-fmt]');
+    if (rfmt) { selectReportFmt(rfmt.getAttribute('data-report-fmt')); return; }
+
     var btn = e.target.closest('[data-act]');
     if (!btn) return;
     var act = btn.getAttribute('data-act');
 
+    if (act === 'reportgen') { generateReport(reportTab, true); return; }
+    if (act === 'reportvgen') { generateVisual(reportTab, true, false); return; }
+    if (act === 'storyopen') { openStory(reportTab); return; }
+    if (act === 'aireportcfg') { switchTab('ai'); return; }
     if (act === 'aigrade') { aiGrade(); return; }
     if (act === 'useinstr') {
       S.aiAsk = S.aiSuggested || '';
@@ -4591,7 +5772,16 @@
         S.marks = Object.create(null);
         S.progress = Object.create(null);
         S.watch = Object.create(null);
-        try { localStorage.removeItem('bcm.watch'); } catch (e) { /* ignore */ }
+        S.daily = {};
+        S.sessions = [];
+        reportStore = {}; reportErr = {}; reportBusy = {};
+        visualStore = {}; visualErr = {}; visualBusy = {};
+        try {
+          localStorage.removeItem('bcm.watch');
+          localStorage.removeItem('bcm.daily');
+          localStorage.removeItem('bcm.sessions');
+          saveReports();
+        } catch (e) { /* ignore */ }
         render();
         if (S.tab === 'stats') renderStatsPage();
         else if (S.tab === 'ai') renderAiPage();
@@ -4687,7 +5877,7 @@
     if (act === 'decode') return runDecodeProbe();
     if (act === 'about') {
       alert(
-        '缓存管家 v1.0\n\n' +
+        '停云 · 离线片库\n\n' +
         '· 完全离线：所有解析、播放都在本机完成，不上传任何文件\n' +
         '· 支持 B 站缓存目录 entry.json 解析，自动识别番剧 / 分P / 清晰度\n' +
         '· 自带播放器：video.m4s + audio.m4s 双流同步播放，支持本地弹幕与续播\n\n' +
@@ -4734,6 +5924,8 @@
 
   window.__nativeBack = function () {
     if (player && player.isOpen && player.isOpen()) { player.close(); return true; }
+    if (story.open) { closeStory(); return true; }
+    if (!$('timerWrap').hidden) { closeTimerSheet(); return true; }
     if (!$('detailWrap').hidden) { $('detailWrap').hidden = true; return true; }
     if (S.tab && S.tab !== 'list') { switchTab('list'); return true; }
     if (S.selectMode) { exitSelect(); return true; }
@@ -4757,6 +5949,7 @@
 
   restorePrefs();
   loadWatch();
+  loadReports();
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);
   } else {

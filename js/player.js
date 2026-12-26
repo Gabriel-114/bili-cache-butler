@@ -120,7 +120,6 @@
 
   /* ---------------- 定时关闭 ---------------- */
 
-  var TIMER_PRESETS = [10, 20, 30, 45, 60, 90];
   var TIMER_MAX_SEC = 24 * 3600;
   var timerDeadline = 0;     // 截止时间戳（毫秒）；0 = 未启用
   var timerTick = null;
@@ -141,36 +140,7 @@
     try { if (cb.onTimerChange) cb.onTimerChange(); } catch (e) { /* ignore */ }
   }
 
-  /** 「28:31」；超过 100 分钟用「2h05」压缩，避免按钮被撑宽 */
-  function timerBtnText(ms) {
-    var s = Math.max(0, Math.ceil(ms / 1000));
-    var m = Math.floor(s / 60);
-    if (m >= 100) return Math.floor(m / 60) + 'h' + ('0' + (m % 60)).slice(-2);
-    return m + ':' + ('0' + (s % 60)).slice(-2);
-  }
-
-  /** 面板里用的完整写法：「28 分 31 秒」 */
-  function fmtTimerLeft(ms) {
-    var s = Math.max(0, Math.ceil(ms / 1000));
-    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
-    if (h) return h + ' 小时 ' + m + ' 分';
-    if (m) return m + ' 分 ' + ss + ' 秒';
-    return ss + ' 秒';
-  }
-
-  function paintTimer() {
-    var btn = $('plTimer'), txt = $('plTimerText');
-    if (!btn) return;
-    var on = timerActive();
-    btn.classList.toggle('on', on);
-    if (txt) {
-      txt.hidden = !on;
-      txt.textContent = on ? timerBtnText(timerDeadline - Date.now()) : '';
-    }
-    var left = $('timerLeft');
-    if (on && left) left.textContent = fmtTimerLeft(timerDeadline - Date.now());
-  }
-
+  // 显示交给 app 层（顶栏倒计时 + 定时面板），播放器只负责计时与到点退出
   function stopTimerTick() {
     if (timerTick) { clearInterval(timerTick); timerTick = null; }
   }
@@ -179,8 +149,7 @@
     stopTimerTick();
     timerTick = setInterval(function () {
       if (!timerDeadline) return;
-      if (Date.now() >= timerDeadline) { fireTimer(); return; }
-      paintTimer();
+      if (Date.now() >= timerDeadline) fireTimer();
     }, 500);
   }
 
@@ -209,7 +178,6 @@
     try { localStorage.setItem('bcm.timer', String(timerDeadline)); } catch (e) { /* ignore */ }
     applyNativeTimer(sec * 1000);
     startTimerTick();
-    paintTimer();
     notifyTimer();
   }
 
@@ -218,7 +186,6 @@
     try { localStorage.removeItem('bcm.timer'); } catch (e) { /* ignore */ }
     dropNativeTimer();
     stopTimerTick();
-    paintTimer();
     notifyTimer();
     if (!silent) say('已取消定时');
   }
@@ -230,7 +197,6 @@
     try { localStorage.removeItem('bcm.timer'); } catch (e) { /* ignore */ }
     dropNativeTimer();
     stopTimerTick();
-    paintTimer();
     notifyTimer();
     if (isOpen) { close('timer'); return; }   // close 里会停音轨、撤前台服务与通知栏
     say('定时结束');
@@ -252,35 +218,7 @@
         timerDeadline = 0;
       }
     } catch (e) { /* ignore */ }
-    paintTimer();
     notifyTimer();
-  }
-
-  function timerSheetHTML() {
-    var on = timerActive();
-    var h = '<div class="pl-sheet-hd"><div><b>定时关闭</b><span>全局计时：跨视频持续，到点退出播放并清掉后台</span></div>' +
-      '<button class="pl-sheet-x" data-plclose aria-label="关闭">×</button></div>';
-
-    if (on) {
-      h += '<div class="pl-timer-now"><span>剩余</span><b id="timerLeft">' +
-        esc(fmtTimerLeft(timerDeadline - Date.now())) + '</b>' +
-        '<button class="pl-timer-cancel" data-timercancel>取消定时</button></div>';
-    }
-
-    h += '<div class="pl-set-block"><div class="pl-set-label">多久之后关闭</div><div class="pl-chips">';
-    TIMER_PRESETS.forEach(function (m) {
-      h += '<button class="pl-chip" data-timer="' + m + '">' + m + ' 分钟</button>';
-    });
-    h += '</div></div>';
-
-    h += '<div class="pl-timer-custom">' +
-      '<label><span>自定义</span>' +
-      '<input type="number" id="timerMin" min="1" max="1440" step="1" inputmode="numeric" placeholder="分钟" aria-label="自定义分钟数">' +
-      '<em>分钟</em></label>' +
-      '<button class="btn tiny primary" data-timerset>开始计时</button>' +
-      '</div>' +
-      '<p class="pl-set-note">从现在起按时间算，换集、连播、暂停、退出播放器都不会重置；到点会关掉播放器并停止后台播放。</p>';
-    return h;
   }
 
   function dmSheetHTML() {
@@ -348,9 +286,7 @@
     var wrap = $('plSheetWrap'), box = $('plSheet');
     if (!wrap || !box) return;
     box.setAttribute('data-kind', kind);
-    box.innerHTML = kind === 'dm' ? dmSheetHTML()
-      : kind === 'timer' ? timerSheetHTML()
-      : groupSheetHTML();
+    box.innerHTML = kind === 'dm' ? dmSheetHTML() : groupSheetHTML();
     wrap.hidden = false;
   }
 
@@ -364,27 +300,7 @@
     if (!wrap) return;
     wrap.addEventListener('click', function (e) {
       if (e.target.closest('[data-plclose]')) { closePlSheet(); return; }
-      if (e.target.closest('[data-timercancel]')) {
-        clearTimer();
-        openPlSheet('timer');     // 面板切回"未定时"
-        return;
-      }
-      if (e.target.closest('[data-timerset]')) {
-        var inp = $('timerMin');
-        var min = Math.round(Number(inp ? inp.value : 0));
-        if (!isFinite(min) || min < 1 || min > 1440) { showToast('请输入 1~1440 分钟'); return; }
-        setTimerSec(min * 60);
-        openPlSheet('timer');     // 显示「剩余 …」+ 取消按钮
-        return;
-      }
       var chip = e.target.closest('.pl-chip');
-      if (chip && chip.hasAttribute('data-timer')) {
-        var tm = parseInt(chip.getAttribute('data-timer'), 10) || 0;
-        setTimerSec(tm * 60);
-        closePlSheet();
-        showToast('定时 ' + tm + ' 分钟后关闭');
-        return;
-      }
       if (chip && chip.hasAttribute('data-area')) {
         var a = parseFloat(chip.getAttribute('data-area')) || 1;
         saveDmSet({ area: a });
@@ -445,7 +361,6 @@
       showToast(on ? '弹幕已开' : '弹幕已关');
     });
     $('plDmSet').addEventListener('click', function (e) { e.stopPropagation(); openPlSheet('dm'); });
-    $('plTimer').addEventListener('click', function (e) { e.stopPropagation(); openPlSheet('timer'); });
     $('plGroup').addEventListener('click', function (e) { e.stopPropagation(); openPlSheet('group'); });
     $('plLoop').addEventListener('click', function (e) {
       e.stopPropagation();
@@ -945,7 +860,6 @@
       applyNativeTimer(timerDeadline - Date.now());
       startTimerTick();
     }
-    paintTimer();
     notifyTimer();
     setImmersive(true);
     loadFit();
@@ -1032,7 +946,7 @@
     }
     try {
       if (g.BiliNative && g.BiliNative.mediaState) {
-        g.BiliNative.mediaState(JSON.stringify({ title: '缓存管家', playing: false }));
+        g.BiliNative.mediaState(JSON.stringify({ title: '停云', playing: false }));
       }
     } catch (e) { /* ignore */ }
     stopSync();
@@ -1718,7 +1632,7 @@
       navigator.mediaSession.metadata = new MediaMetadata({
         title: item.subTitle ? item.title + ' · ' + item.subTitle : item.title,
         artist: item.owner || 'B站缓存',
-        album: item.groupTitle || '缓存管家'
+        album: item.groupTitle || '停云'
       });
       navigator.mediaSession.setActionHandler('play', play);
       navigator.mediaSession.setActionHandler('pause', function () { el.video.pause(); });

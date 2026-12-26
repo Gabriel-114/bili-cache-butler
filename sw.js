@@ -1,5 +1,5 @@
-/* 缓存管家 Service Worker — 全量离线可用 */
-const CACHE = 'bcm-v4.0.0';
+/* 停云 Service Worker — 全量离线可用 */
+const CACHE = 'bcm-v4.4.0';
 
 const ASSETS = [
   './',

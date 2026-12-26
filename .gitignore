@@ -15,3 +15,10 @@ dist/*.idsig
 .DS_Store
 Thumbs.db
 .vscode/
+
+# 本地分享素材与旧版安装包（不随仓库分发）
+share/
+dist/BiliCacheManager-4.0.1.apk
+dist/BiliCacheManager-4.1.0.apk
+dist/BiliCacheManager-4.2.0.apk
+dist/BiliCacheManager-4.3.0.apk

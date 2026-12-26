@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 缓存管家 APK 构建脚本（不依赖 Gradle / Android Studio）
+# 停云 APK 构建脚本（不依赖 Gradle / Android Studio）
 # 需要：JDK 17、Android SDK 的 build-tools + platforms/android-34
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -9,7 +9,7 @@ SDK=${ANDROID_SDK_ROOT:-"/d/Program Files/vs/VSC-插件/Android/android-sdk"}
 BT="$SDK/build-tools/35.0.0"
 PLATFORM="$SDK/platforms/android-34/android.jar"
 OUT=../dist
-NAME=BiliCacheManager-4.0.0
+NAME=TingYun-4.4.0
 
 for p in "$JDK/bin/javac.exe" "$BT/aapt2.exe" "$BT/zipalign.exe" "$BT/lib/d8.jar" "$BT/lib/apksigner.jar" "$PLATFORM"; do
   if [ ! -e "$p" ]; then echo "缺少依赖: $p"; exit 1; fi

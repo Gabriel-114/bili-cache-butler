@@ -819,7 +819,7 @@ public class MainActivity extends Activity {
             try {
                 JSONObject o = new JSONObject(json == null ? "{}" : json);
                 final boolean wasPlaying = PlaybackService.playing;
-                PlaybackService.title = o.optString("title", "缓存管家");
+                PlaybackService.title = o.optString("title", "停云");
                 PlaybackService.subtitle = o.optString("subtitle", "");
                 PlaybackService.playing = o.optBoolean("playing", false);
                 PlaybackService.durationMs = o.optLong("duration", 0);
